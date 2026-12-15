@@ -115,6 +115,10 @@ th:first-child,td:first-child{text-align:left}
   <div class="tw"><table><thead><tr><th>సమయం</th><th>రకం</th><th>ధర</th><th>పరిమాణం</th><th>లాభం</th><th>కారణం</th></tr></thead><tbody id="hist"></tbody></table></div>
 </div>
 <div class="card"><h2>గణాంకాలు (క్లోజ్ అయిన ట్రేడ్లు)</h2><div class="grid" id="stats"></div><div class="m" id="statn" style="font-size:12px;margin-top:6px"></div></div>
+<div class="card"><h2>🔔 అలారం</h2>
+  <div class="sw"><input type="checkbox" id="alOn"><span>కొనుగోలు / అమ్మకం అయినప్పుడు అలారం సౌండ్ + వైబ్రేషన్</span></div>
+  <div class="grid" style="margin-top:10px"><button class="bg" id="alBuy">టెస్ట్: కొనుగోలు</button><button class="br" id="alSell">టెస్ట్: నష్టం</button></div>
+  <div class="m" style="font-size:12px;margin-top:4px">మొదట ఒకసారి స్క్రీన్ మీద ఎక్కడైనా తాకాలి (బ్రౌజర్ రూల్). ఫోన్ సైలెంట్ మోడ్‌లో ఉంటే సౌండ్ రాదు. పేజీ తెరిచి ఉన్నప్పుడు మాత్రమే పనిచేస్తుంది.</div></div>
 <div class="card"><h2>టెలిగ్రామ్ నోటిఫికేషన్</h2>
   <div class="grid"><div><label>బోట్ టోకెన్</label><input type="password" id="tgTok" autocomplete="off"></div><div><label>చాట్ ID</label><input id="tgChat" autocomplete="off"></div></div>
   <div class="grid" style="margin-top:10px"><button class="bb" id="tgSave">సేవ్</button><button class="bn" id="tgTest">టెస్ట్</button></div>
@@ -203,11 +207,25 @@ function guardReason(){
   return '';
 }
 let toastT=null;
-function beep(){try{const a=new (window.AudioContext||window.webkitAudioContext)();const o=a.createOscillator(),g=a.createGain();o.connect(g);g.connect(a.destination);o.frequency.value=880;g.gain.value=.15;o.start();o.stop(a.currentTime+.25)}catch(e){}}
-function notify(msg,col){
+let AC=null,ALARM_ON=true;try{ALARM_ON=localStorage.getItem('paper_alarm')!=='off'}catch(e){}
+function unlockAudio(){try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume()}catch(e){}}
+['click','touchstart','keydown'].forEach(ev=>document.addEventListener(ev,unlockAudio,{passive:true}));
+function tone(fr,st,du,ty,vol){const o=AC.createOscillator(),g=AC.createGain();o.type=ty;o.frequency.value=fr;o.connect(g);g.connect(AC.destination);
+  const t0=AC.currentTime+st;g.gain.setValueAtTime(0.0001,t0);g.gain.exponentialRampToValueAtTime(vol,t0+.02);g.gain.exponentialRampToValueAtTime(0.0001,t0+du);o.start(t0);o.stop(t0+du+.05)}
+function alarm(kind){
+  if(!ALARM_ON)return;
+  try{unlockAudio();if(!AC)return;
+    if(kind==='buy'){for(let r=0;r<3;r++){const b=r*1.3;tone(660,b,.18,'square',.35);tone(880,b+.22,.18,'square',.35);tone(1100,b+.44,.3,'square',.35)}}
+    else if(kind==='win'){for(let r=0;r<3;r++){const b=r*1.1;tone(1046,b,.2,'triangle',.5);tone(1318,b+.25,.4,'triangle',.5)}}
+    else{for(let r=0;r<5;r++){const b=r*.8;tone(440,b,.35,'sawtooth',.4);tone(330,b+.4,.35,'sawtooth',.4)}}
+  }catch(e){}
+  try{if(navigator.vibrate)navigator.vibrate(kind==='loss'?[500,150,500,150,500,150,500]:[300,100,300,100,300])}catch(e){}
+}
+function beep(){alarm('buy')}
+function notify(msg,col,kind){
   tg(msg);const t=$('toast');t.textContent=msg;t.style.background=col;t.style.display='block';
   t.onclick=()=>{t.style.display='none'};
-  clearTimeout(toastT);toastT=setTimeout(()=>{t.style.display='none'},20000);beep();
+  clearTimeout(toastT);toastT=setTimeout(()=>{t.style.display='none'},60000);alarm(kind||'buy');
 }
 function trade(side,why){
   if(!price)return;
@@ -224,7 +242,7 @@ function trade(side,why){
     S.sl=price*(1-S.set.sl/100);S.tp=price*(1+S.set.tp/100);
     S.trades.unshift({t:Date.now(),s:'కొనుగోలు',p:price,q:q,pl:null,w:why});
     S.lastEv='🟢 '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})+' · కొనుగోలు ('+why+') $'+f(price);
-    notify('🟢 '+cur+' కొనుగోలు ('+why+')\nధర $'+f(price)+' · స్టాప్ లాస్ $'+f(S.sl)+' · టేక్ ప్రాఫిట్ $'+f(S.tp),'#0f9d58');
+    notify('🟢 '+cur+' కొనుగోలు ('+why+')\nధర $'+f(price)+' · స్టాప్ లాస్ $'+f(S.sl)+' · టేక్ ప్రాఫిట్ $'+f(S.tp),'#0f9d58','buy');
     S.dayTrades={date:today(),count:(S.dayTrades.date===today()?S.dayTrades.count:0)+1};
   }else{
     if(S.qty<=0)return;
@@ -233,7 +251,7 @@ function trade(side,why){
     const pl=net-cost;
     S.trades.unshift({t:Date.now(),s:'అమ్మకం',p:price,q:S.qty,pl:pl,w:why});
     S.lastEv='🔴 '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})+' · అమ్మకం ('+why+') $'+f(price)+' · '+(pl>=0?'+':'')+f(pl,2);
-    notify('🔴 '+cur+' అమ్మకం ('+why+')\nధర $'+f(price)+' · లాభం/నష్టం '+(pl>=0?'+':'')+f(pl,2)+' USDT',pl>=0?'#0f9d58':'#d93025');
+    notify('🔴 '+cur+' అమ్మకం ('+why+')\nధర $'+f(price)+' · లాభం/నష్టం '+(pl>=0?'+':'')+f(pl,2)+' USDT',pl>=0?'#0f9d58':'#d93025',pl>=0?'win':'loss');
     S.cash+=net;S.qty=0;S.entry=0;S.cost=0;S.sl=0;S.tp=0;S.hi=0;S.trailed=false;
     if(why==='స్టాప్ లాస్'||why==='ట్రైలింగ్ స్టాప్ లాస్')S.lastSL=Date.now();
   }
@@ -319,8 +337,8 @@ function render(){
     const toSL=(price-S.sl)/price*100,toTP=(S.tp-price)/price*100;
     $('pos').innerHTML=`<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">
       <div class="pb" style="background:rgba(142,36,170,.14);color:#8e24aa">ఎంట్రీ<b>$${f(S.entry)}</b>&nbsp;</div>
-      <div class="pb" style="background:rgba(217,48,37,.14);color:#d93025">${S.trailed?'ట్రైలింగ్ SL ↑':'స్టాప్ లాస్'}<b>$${f(S.sl)}</b>${f(lossAt,2)} USDT · ${f(toSL,2)}% దూరం</div>
-      <div class="pb" style="background:rgba(15,157,88,.14);color:#0f9d58">టేక్ ప్రాఫిట్<b>$${f(S.tp)}</b>+${f(gainAt,2)} USDT · ${f(toTP,2)}% దూరం</div></div>`+(S.lastEv?`<div style="margin-top:6px">చివరి ఈవెంట్: ${S.lastEv}</div>`:'');
+      <div class="pb" style="background:rgba(217,48,37,.14);color:#d93025">${S.trailed?'ట్రైలింగ్ SL ↑ ('+S.set.tsl+'%)':'స్టాప్ లాస్ ('+S.set.sl+'%)'}<b>$${f(S.sl)}</b>${f(lossAt,2)} USDT · ${f(toSL,2)}% దూరం</div>
+      <div class="pb" style="background:rgba(15,157,88,.14);color:#0f9d58">టేక్ ప్రాఫిట్ (${S.set.tp}%)<b>$${f(S.tp)}</b>+${f(gainAt,2)} USDT · ${f(toTP,2)}% దూరం</div></div>`+(S.lastEv?`<div style="margin-top:6px">చివరి ఈవెంట్: ${S.lastEv}</div>`:'');
   }else $('pos').innerHTML='ప్రస్తుతం ఓపెన్ పొజిషన్ లేదు'+(S.lastEv?`<div style="margin-top:4px">చివరి ఈవెంట్: ${S.lastEv}</div>`:'');
   $('bBuy').disabled=S.qty>0||!price;$('bSell').disabled=S.qty<=0;
   $('auto').checked=S.auto;
@@ -405,7 +423,11 @@ $('bSave').onclick=()=>{
   const n=id=>parseFloat($(id).value);
   const v={fast:Math.round(n('sFast')),slow:Math.round(n('sSlow')),int:$('sInt').value,size:n('sSize'),sl:n('sSl'),tsl:n('sTsl'),tp:n('sTp'),fee:n('sFee'),day:n('sDay'),maxDd:n('sMaxDd'),maxTrades:Math.round(n('sMaxT')),cool:n('sCool')};
   if(Object.values(v).some(x=>x!==x)||v.fast>=v.slow||v.size<1||v.size>100||v.sl<=0||v.tsl<0||v.tp<=0||v.fee<0||v.day<=0||v.maxDd<=0||v.maxTrades<1||v.cool<0){alert('సెట్టింగ్స్ తప్పుగా ఉన్నాయి. వేగమైన సగటు నెమ్మది సగటు కంటే చిన్నదిగా ఉండాలి.');return}
-  const re=v.int!==S.set.int;S.set=Object.assign({},S.set,v);S.lastCandle=re?-1:(signal()?signal().ct:-1);save();if(re){closes=[];times=[];loopCandles()}render();alert('సేవ్ అయింది');
+  const re=v.int!==S.set.int;S.set=Object.assign({},S.set,v);
+  if(S.qty>0&&S.entry>0){let sl=S.entry*(1-v.sl/100),tr=false;S.tp=S.entry*(1+v.tp/100);
+    if(v.tsl>0&&S.hi>=S.entry*(1+v.tsl/100)){const t=S.hi*(1-v.tsl/100);if(t>sl){sl=t;tr=true}}
+    S.sl=sl;S.trailed=tr}
+  S.lastCandle=re?-1:(signal()?signal().ct:-1);save();if(re){closes=[];times=[];loopCandles()}render();alert('సేవ్ అయింది');
 };
 $('bReset').onclick=()=>{if(confirm('ఈ కాయిన్ ఖాతాను 1000 USDTకి రీసెట్ చేయాలా? చరిత్ర కూడా తొలగిపోతుంది.')){const pin=S.pin;S=JSON.parse(JSON.stringify(DEF));S.pin=pin;save();fillSettings();render()}};
 $('bBuy').onclick=()=>trade('BUY','మాన్యువల్');
@@ -447,6 +469,10 @@ $('tgSave').onclick=()=>{const t=$('tgTok').value.trim(),c=$('tgChat').value.tri
   TG={t,c};try{localStorage.setItem('paper_tg',JSON.stringify(TG))}catch(e){}alert('సేవ్ అయింది. టెస్ట్ నొక్కి చూడండి')};
 $('tgTest').onclick=async()=>{if(!TG.t){alert('ముందు సేవ్ చేయండి');return}
   try{const r=await fetch(tgUrl('✅ క్రిప్టో ట్రేడర్ టెస్ట్ మెసేజ్'));const d=await r.json();alert(d.ok?'పంపబడింది ✅':'విఫలం: '+d.description)}catch(e){alert('కనెక్ట్ కాలేదు (ఇంటర్నెట్ / బ్రౌజర్ బ్లాక్)')}};
+$('alOn').checked=ALARM_ON;
+$('alOn').onchange=e=>{ALARM_ON=e.target.checked;try{localStorage.setItem('paper_alarm',ALARM_ON?'on':'off')}catch(x){}};
+$('alBuy').onclick=()=>{unlockAudio();alarm('buy')};
+$('alSell').onclick=()=>{unlockAudio();alarm('loss')};
 window.addEventListener('resize',draw);
 let WL=null;
 async function wake(){try{if('wakeLock' in navigator&&document.visibilityState==='visible')WL=await navigator.wakeLock.request('screen')}catch(e){}}
